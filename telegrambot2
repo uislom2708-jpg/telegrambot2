@@ -1,0 +1,112 @@
+const { Telegraf, Markup } = require('telegraf');
+const fs = require('fs');
+const path = require('path');
+
+// ----------------- CONFIG -----------------
+const BOT_TOKEN = '8132452405:AAHdQFsHfUpIeAUgq24Q5EvF9-4Ni3pUQfU';  // BotFather token
+const ADMIN_ID =8104863694;             // O'zingizning Telegram ID
+const FILE_PATH = path.join(__dirname, 'murojaatlar.csv'); // CSV fayl
+// -----------------------------------------
+
+const bot = new Telegraf(BOT_TOKEN);
+
+// foydalanuvchi maʼlumotlarini vaqtincha saqlash
+const users = {};
+
+// ----------------- START -----------------
+bot.start((ctx) => {
+    ctx.reply(
+        "Assalomu alaykum! Tugmani tanlang 👇",
+        Markup.keyboard([
+            ['✍️ Murojaat yuborish'],
+            ['ℹ️ Yetakchi haqida maʼlumot']
+        ]).resize()
+    );
+});
+
+// Yetakchi haqida
+bot.hears('ℹ️ Yetakchi haqida maʼlumot', (ctx) => {
+    ctx.reply(
+        "👤 Yetakchi: Ulmasov Islom\n📞 Telefon: +998 99 821 90 10\n📍 Manzil: O'zbekiston MFY Istiqbol ko'chasi-30a-uy"
+    );
+});
+
+// Murojaat boshlash → telefon so‘raymiz
+bot.hears('✍️ Murojaat yuborish', (ctx) => {
+    const userId = ctx.from.id;
+    users[userId] = {};
+    ctx.reply(
+        "📞 Iltimos, telefon raqamingizni yuboring:",
+        Markup.keyboard([
+            [Markup.button.contactRequest('📲 Telefon raqamni yuborish')]
+        ])
+        .resize()
+        .oneTime()
+    );
+});
+
+// Telefonni qabul qilish
+bot.on('contact', (ctx) => {
+    const userId = ctx.from.id;
+    users[userId].phone = ctx.message.contact.phone_number;
+    ctx.reply("✍️ Endi murojaatingizni yozing:");
+});
+
+// Murojaat matni
+bot.on('text', (ctx) => {
+    const text = ctx.message.text;
+    const userId = ctx.from.id;
+
+    // tugmalar bosilganda chiqarilmasin
+    if (text === '✍️ Murojaat yuborish' || text === 'ℹ️ Yetakchi haqida maʼlumot') return;
+
+    // agar foydalanuvchi telefon yubormagan bo‘lsa
+    if (!users[userId]?.phone) {
+        ctx.reply("⚠️ Telefon raqam majburiy! Iltimos, telefonni yuboring:");
+        return;
+    }
+
+    const user = ctx.from;
+    const phone = users[userId].phone;
+    const fullName = user.first_name + (user.last_name ? ' ' + user.last_name : '');
+    const username = user.username ? '@' + user.username : 'yo‘q';
+
+    // CSV format: Date,FullName,Username,ID,Phone,Message
+    const date = new Date().toISOString();
+    const csvLine = `"${date}","${fullName}","${username}",${user.id},"${phone}","${text.replace(/"/g, '""')}"\n`;
+
+    // Faylga yozish (agar fayl yo‘q bo‘lsa, sarlavha yozamiz)
+    if (!fs.existsSync(FILE_PATH)) {
+        fs.writeFileSync(FILE_PATH, `"Date","FullName","Username","ID","Phone","Message"\n`);
+    }
+    fs.appendFileSync(FILE_PATH, csvLine);
+
+    // Terminalga chiqarish
+    console.log(`📩 Murojaat: ${fullName} (${username}) [ID: ${user.id}] — ${text} | Tel: ${phone}`);
+
+    // Adminga yuborish
+    const adminMsg = `📩 YANGI MUROJAAT
+👤 Ism: ${fullName}
+👤 Username: ${username}
+🆔 ID: ${user.id}
+📞 Telefon: ${phone}
+
+✍️ Murojaat:
+${text}`;
+    bot.telegram.sendMessage(ADMIN_ID, adminMsg);
+
+    // Javob
+    ctx.reply("✅ Murojaatingiz qabul qilindi. Tez orada yoshlar yetakchisi siz bilan bog'lanadi. Rahmat!");
+
+    // foydalanuvchi ma'lumotini tozalash
+    delete users[userId];
+});
+
+// ----------------- Ishga tushirish -----------------
+bot.launch()
+    .then(() => console.log('🤖 Bot ishga tushdi'))
+    .catch(err => console.error(err));
+
+// To‘g‘ri yopilish
+process.once('SIGINT', () => bot.stop('SIGINT'));
+process.once('SIGTERM', () => bot.stop('SIGTERM'));
